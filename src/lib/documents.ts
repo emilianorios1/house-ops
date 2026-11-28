@@ -1,5 +1,6 @@
-import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { Prisma } from "@prisma/client";
+import { createHash, randomUUID } from "node:crypto";
+import { link, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { basename, resolve, sep } from "node:path";
 import { PDFParse } from "pdf-parse";
 import { db } from "./db";
@@ -34,46 +35,67 @@ export async function pdfText(bytes: Buffer) {
     await parser.destroy();
   }
 }
+export async function prepareDocument(bytes: Buffer, filename: string) {
+  await pdfText(bytes);
+  return {
+    bytes,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    filename: basename(filename)
+      .replace(/[\r\n]/g, "")
+      .slice(0, 180),
+  };
+}
+export async function persistDocument(
+  tx: Prisma.TransactionClient,
+  document: Awaited<ReturnType<typeof prepareDocument>>,
+  actor: string,
+  source = "manual",
+) {
+  const { bytes, filename, sha256 } = document;
+  const existing = await tx.document.findUnique({ where: { sha256 } });
+  if (existing) return existing;
+  const storageKey = `${sha256.slice(0, 2)}/${sha256}.pdf`;
+  const path = storagePath(storageKey);
+  await mkdir(resolve(path, ".."), { recursive: true });
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, bytes, { flag: "wx", mode: 0o600 });
+    await link(temporary, path);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+  } finally {
+    await unlink(temporary).catch((e: NodeJS.ErrnoException) => {
+      if (e.code !== "ENOENT") throw e;
+    });
+  }
+  const saved = await tx.document.create({
+    data: { sha256, filename, storageKey, byteSize: bytes.length, source },
+  });
+  await audit(tx, actor, "document.upload", "document", saved.id, null, {
+    filename,
+    sha256,
+    source,
+  });
+  return saved;
+}
 export async function storeDocument(
   bytes: Buffer,
   filename: string,
   actor: string,
   source = "manual",
 ) {
-  validatePdf(bytes);
-  await pdfText(bytes);
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
-  const existing = await db.document.findUnique({ where: { sha256 } });
-  if (existing) return existing;
-  const storageKey = `${sha256.slice(0, 2)}/${sha256}.pdf`;
-  const path = storagePath(storageKey);
-  await mkdir(resolve(path, ".."), { recursive: true });
+  const document = await prepareDocument(bytes, filename);
   try {
-    await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
+    return await db.$transaction((tx) =>
+      persistDocument(tx, document, actor, source),
+    );
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")
+      return db.document.findUniqueOrThrow({
+        where: { sha256: document.sha256 },
+      });
+    throw e;
   }
-  return db.$transaction(async (tx) => {
-    const document = await tx.document.upsert({
-      where: { sha256 },
-      update: {},
-      create: {
-        sha256,
-        filename: basename(filename)
-          .replace(/[\r\n]/g, "")
-          .slice(0, 180),
-        storageKey,
-        byteSize: bytes.length,
-        source,
-      },
-    });
-    await audit(tx, actor, "document.upload", "document", document.id, null, {
-      filename: document.filename,
-      sha256,
-      source,
-    });
-    return document;
-  });
 }
 export async function readDocument(key: string) {
   return readFile(/* turbopackIgnore: true */ storagePath(key));

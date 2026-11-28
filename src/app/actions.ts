@@ -10,7 +10,6 @@ import { requireUser } from "@/lib/session";
 import { db } from "@/lib/db";
 import {
   amountSchema,
-  categories,
   dateSchema,
   monthSchema,
   people,
@@ -19,29 +18,24 @@ import {
 } from "@/lib/money";
 import { audit } from "@/lib/audit";
 import { storeDocument } from "@/lib/documents";
+import {
+  checkAffectedRents,
+  expenseValues,
+  extraordinaryError,
+  validExtraordinary,
+} from "@/lib/expense-rules";
 export type FormState = { error?: string };
 const positive = amountSchema.refine(
   (v) => v > 0n,
   "El importe debe ser mayor que cero.",
 );
-const expenseSchema = z
-  .object({
+const expenseSchema = expenseValues
+  .extend({
     id: z.string().optional(),
     version: z.coerce.number().int().positive().optional(),
-    title: z.string().trim().min(1, "Escribí un nombre.").max(100),
-    category: z.enum(categories),
-    dueDate: dateSchema,
-    amount: positive,
-    extraordinary: amountSchema,
-    notes: z.string().max(2000),
     documentId: z.string().optional(),
   })
-  .refine(
-    (v) =>
-      v.extraordinary <= v.amount &&
-      (v.category === "Expensas" || v.extraordinary === 0n),
-    "Las extraordinarias deben ser parte de las expensas y no superar el total.",
-  );
+  .refine(validExtraordinary, extraordinaryError);
 function errorState(e: unknown): FormState {
   if (e instanceof z.ZodError)
     return { error: e.issues[0]?.message ?? "Revisá los datos." };
@@ -72,38 +66,6 @@ function fields(form: FormData) {
           : v,
       ]),
   );
-}
-async function checkAffectedRents(
-  tx: Prisma.TransactionClient,
-  months: string[],
-) {
-  for (const month of new Set(months)) {
-    const rent = await tx.rent.findUnique({
-      where: { month },
-      include: { payments: true },
-    });
-    if (!rent) continue;
-    const prior = await tx.expense.aggregate({
-      where: {
-        archived: false,
-        dueDate: {
-          gte: new Date(`${shiftMonth(month, -1)}-01`),
-          lt: new Date(`${month}-01`),
-        },
-      },
-      _sum: { extraordinaryCents: true },
-    });
-    const credit =
-      rent.creditOverrideCents ?? prior._sum.extraordinaryCents ?? 0n;
-    const net = rent.grossCents > credit ? rent.grossCents - credit : 0n;
-    const paid = rent.payments
-      .filter((p) => !p.voided)
-      .reduce((n, p) => n + p.amountCents, 0n);
-    if (paid > net)
-      throw new Error(
-        "Este cambio deja el alquiler del mes siguiente por debajo de los pagos registrados. Revisá esos pagos antes de corregir las extraordinarias.",
-      );
-  }
 }
 export async function login(_: FormState, form: FormData): Promise<FormState> {
   try {

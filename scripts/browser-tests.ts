@@ -6,6 +6,7 @@ config({
 });
 import { PrismaClient } from "@prisma/client";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import { generateVAPIDKeys } from "web-push";
 const rootUrl = new URL(process.env.DATABASE_URL!);
 if (!["localhost", "127.0.0.1"].includes(rootUrl.hostname))
@@ -16,6 +17,7 @@ const url = new URL(rootUrl);
 url.pathname = `/${name}`;
 const port = process.env.E2E_TEST_PORT ?? "3100";
 const pushKeys = generateVAPIDKeys();
+const invoiceToken = randomBytes(32).toString("hex");
 const env = {
   ...process.env,
   HOUSE_OPS_DATABASE_OVERRIDE: "1",
@@ -26,6 +28,10 @@ const env = {
   VAPID_PUBLIC_KEY: pushKeys.publicKey,
   VAPID_PRIVATE_KEY: pushKeys.privateKey,
   VAPID_SUBJECT: "https://example.test",
+  CASA_INVOICE_TOKEN_SHA256: createHash("sha256")
+    .update(invoiceToken)
+    .digest("hex"),
+  DOCUMENT_STORE_PATH: ".private/" + name + "-documents",
   E2E_BASE_URL: `http://localhost:${port}`,
   NEXT_TELEMETRY_DISABLED: "1",
 };
@@ -68,7 +74,7 @@ async function main() {
     const result = spawnSync(
       process.execPath,
       ["node_modules/@playwright/test/cli.js", "test"],
-      { env, stdio: "inherit" },
+      { env: { ...env, E2E_INVOICE_TOKEN: invoiceToken }, stdio: "inherit" },
     );
     process.exitCode = result.status ?? 1;
   } finally {
