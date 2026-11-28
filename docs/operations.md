@@ -93,3 +93,27 @@ anterior. No entran al Dockerfile ni a los comandos nuevos de desarrollo y deplo
 Los documentos de integraciones anteriores son referencia histórica, no pasos
 necesarios para usar la app nueva. No ejecutar autenticaciones ni sincronizaciones
 antiguas como parte de esta migración.
+## Carga asistida desde Codex Cloud
+
+- Prepará un entorno privado **Casa** con este repositorio y su skill
+  casa-carga-asistida. Verificá en una tarea nueva desde el celular, con la PC
+  apagada, que un PDF adjunto se pueda leer y que Gmail conectado permita
+  encontrar un correo de prueba y obtener su adjunto. Autorizá Gmail desde
+  la cuenta correspondiente y usá sólo las herramientas de lectura.
+- La ruta POST /api/invoices queda deshabilitada hasta que el servicio web
+  recibe CASA_INVOICE_TOKEN_SHA256. Después de la aprobación de producción,
+  generá una clave aleatoria de 32 bytes codificada en hex minúscula. Guardá
+  sólo su SHA-256 hex (calculado sobre el texto de la clave) en la configuración
+  privada del VPS. En el entorno Casa, declarala como secreto de red personal
+  CASA_INVOICE_TOKEN, limitado al dominio casa.bordarteuniformes.com.ar y a
+  POST /api/invoices cuando la configuración permita limitar método y ruta.
+  La clave no se guarda en el repositorio ni se pega en el chat.
+- Usá el despliegue habitual autorizado del VPS. Para comprobar la configuración
+  sin crear gastos, un POST autenticado a la ruta con Content-Type
+  application/json devuelve 415. La misma solicitud sin clave devuelve 401.
+  Después verificá una carga real autorizada desde el celular y comprobá el
+  mes, el historial y la descarga con la sesión habitual de Casa.
+- Para revocar, quitá el resumen de la clave y recreá el servicio web mediante
+  el procedimiento del VPS. Sin ese valor, la ruta devuelve 503. Para rotar,
+  configurá una nueva clave y su resumen, y comprobá que la anterior devuelva
+  401. Los gastos y comprobantes guardados se conservan.

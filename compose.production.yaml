@@ -37,7 +37,9 @@ services:
     image: ${HOME_LAB_IMAGE:?Set an immutable image}
     # Preserve the existing data directory ownership and original PDFs.
     user: "${HOME_LAB_HOST_UID:-1000}:${HOME_LAB_HOST_GID:-1000}"
-    environment: *app-environment
+    environment:
+      <<: *app-environment
+      CASA_INVOICE_TOKEN_SHA256: ${CASA_INVOICE_TOKEN_SHA256:-}
     ports:
       - "${HOME_LAB_PROD_BIND:-127.0.0.1}:${HOME_LAB_PROD_PORT:-8501}:8000"
     volumes:

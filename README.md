@@ -180,6 +180,33 @@ guardar. Para otros proveedores, completá los mismos campos manualmente. Se pue
 cargar gastos sin PDF y adjuntar el comprobante después. Una nueva cuota se carga
 con su propio vencimiento, usando el mismo PDF.
 
+### Carga asistida desde Codex
+
+En el entorno **Casa** de Codex Cloud, podés adjuntar un PDF y pedir «Cargá esta
+factura en Casa», o decir «Revisá mi Gmail y cargá las facturas de noviembre».
+El entorno necesita tener Gmail conectado para el segundo pedido. Cada factura
+confirmada queda registrada en el mes de su vencimiento y Codex devuelve su
+enlace. Si el correo confirma el vencimiento y el importe pero falta el PDF,
+Casa muestra una nota de comprobante pendiente.
+
+El asistente usa **POST /api/invoices**. El cuerpo es multipart/form-data, con
+los campos de texto source (pdf o gmail), provider, category, dueDate (ISO),
+amount (decimal con punto), reference y, opcionalmente, extraordinary (0 por
+defecto) e installment (número de cuota a partir de 1). file es el PDF original
+de hasta 20 MiB y puede omitirse sólo para Gmail. Usá una referencia de factura
+estable por proveedor y el mismo valor en todas sus cuotas. Para una factura
+sin número verificable, el cliente usa el SHA-256 del PDF. Para Gmail sin número
+ni PDF, la referencia es gmail: seguida del ID del mensaje.
+
+El cliente scripts/upload-invoice.mjs acepta la ruta a un JSON con esos campos
+de texto y, opcionalmente, luego la ruta del PDF. Toma la credencial de la
+variable CASA_INVOICE_TOKEN. Devuelve el enlace, mes, estado del PDF y uno de
+los resultados created (HTTP 201), attached o existing (HTTP 200). Una
+discrepancia devuelve HTTP 409 y el registro requiere revisión en Casa.
+La configuración de la clave y del entorno está en [Operaciones](docs/operations.md).
+
+### Importación local
+
 Codex puede cargar los archivos que le compartas, sin instalar una sincronización
 de correo ni enviar las facturas a otro modelo:
 
